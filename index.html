@@ -1483,6 +1483,27 @@ window.editClassInfo = function(qid, cid) {
         <div id="eciStudentList" style="max-height:280px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:8px;">
           ${window._renderEciStudentList(c, qid, cid)}
         </div>
+        <!-- 학생 추가 -->
+        <div style="margin-top:10px;border:1.5px dashed var(--primary);border-radius:8px;padding:10px;background:var(--primary-light);">
+          <div style="font-size:12px;font-weight:700;color:var(--primary);margin-bottom:8px;">➕ 학생 추가</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:6px;">
+            <input type="text" id="eciNew_name" placeholder="이름 (필수)" style="${ECI_INP}" onkeydown="if(event.key==='Enter'){event.preventDefault();window.eciAddStudent('${qid}','${cid}');}">
+            <input type="text" id="eciNew_school" placeholder="학교" style="${ECI_INP}">
+            <select id="eciNew_grade" style="${ECI_INP}">
+              <option value="">학년 선택</option>
+              ${ECI_GRADES.map(g=>`<option value="${g}">${g}</option>`).join('')}
+            </select>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;">
+            <input type="text" id="eciNew_class1" placeholder="수업1 (선택)" style="${ECI_INP}">
+            <input type="text" id="eciNew_class2" placeholder="수업2 (선택)" style="${ECI_INP}">
+          </div>
+          <input type="text" id="eciNew_kakao" placeholder="카카오 채팅 URL (선택)" style="${ECI_INP}margin-bottom:6px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span style="font-size:11px;color:var(--text-secondary);">다른 반에 같은 이름 학생이 있으면 빈 칸(학교·학년·링크)을 자동으로 채웁니다</span>
+            <button class="btn btn-primary btn-sm" style="white-space:nowrap;" onclick="window.eciAddStudent('${qid}','${cid}')">추가</button>
+          </div>
+        </div>
       </div>
     </div>
   `;
@@ -1491,6 +1512,42 @@ window.editClassInfo = function(qid, cid) {
     <button class="btn btn-outline" onclick="window.closeModal()">취소</button>
   `;
   document.getElementById('modal').style.display = 'block';
+};
+
+const ECI_INP = 'width:100%;box-sizing:border-box;border:1.5px solid var(--border);border-radius:6px;padding:6px 8px;font-size:12.5px;font-family:inherit;background:#fff;';
+const ECI_GRADES = ['초1','초2','초3','초4','초5','초6','중1','중2','중3'];
+
+/* 반정보 수정 창 - 학생 추가 (2026-12: 반 화면 '학생 명단' 버튼 삭제 후 추가 경로가 없어 여기로 옮김) */
+window.eciAddStudent = async function(qid, cid) {
+  const q = getQuarter(qid);
+  const c = q ? q.classes.find(x => x.id === cid) : null;
+  if (!c) return;
+  const g = id => document.getElementById(id)?.value.trim() || '';
+  const name = g('eciNew_name');
+  if (!name) { showToast('⚠️ 이름을 입력해주세요'); document.getElementById('eciNew_name')?.focus(); return; }
+  if (c.students.some(s => s.name === name)) { showToast(`⚠️ '${name}' 학생은 이미 이 반에 있습니다`); return; }
+  let school = g('eciNew_school'), grade = g('eciNew_grade'), kakaoUrl = g('eciNew_kakao');
+  // 다른 반(최근 분기부터)에 같은 이름 학생이 있으면 빈 칸만 채움
+  const prev = [...db.quarters].reverse().flatMap(qq => qq.classes || []).flatMap(cc => cc.students || [])
+    .find(s => s.name === name && (!grade || !s.grade || s.grade === grade));
+  let filled = false;
+  if (prev) {
+    if (!school && prev.school) { school = prev.school; filled = true; }
+    if (!grade && prev.grade) { grade = prev.grade; filled = true; }
+    if (!kakaoUrl && prev.kakaoUrl) { kakaoUrl = prev.kakaoUrl; filled = true; }
+  }
+  if (kakaoUrl && !/^https?:\/\//i.test(kakaoUrl)) { showToast('⚠️ 카카오 URL은 http:// 또는 https:// 로 시작해야 합니다'); return; }
+  c.students.push({ id: uid(), name, school, grade, class1: g('eciNew_class1'), class2: g('eciNew_class2'), comment: '', kakaoUrl });
+  await saveDB();
+  // 입력칸 비우고 목록 갱신
+  ['eciNew_name','eciNew_school','eciNew_grade','eciNew_class1','eciNew_class2','eciNew_kakao'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  const list = document.getElementById('eciStudentList');
+  if (list) { list.innerHTML = window._renderEciStudentList(c, qid, cid); list.scrollTop = list.scrollHeight; }
+  document.getElementById('eciNew_name')?.focus();
+  // 뒤에 보이는 화면도 갱신 (분기 화면: 인원·명단 표 / 반 화면: 학생 탭)
+  if (view.page === 'quarter') render();
+  else if (view.page === 'class' && view.classId === cid) { renderTabs(); renderRosterList(); }
+  showToast(`✅ '${name}' 추가 완료${filled ? ' (다른 반 정보로 빈 칸 채움)' : ''}`, 'success');
 };
 
 window._renderEciStudentList = function(c, qid, cid) {
