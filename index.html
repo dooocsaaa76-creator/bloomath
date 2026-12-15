@@ -3545,6 +3545,7 @@ window.copyPLTermRoster = async function(targetTermId) {
   const src = getPLTerm(srcId), dst = getPLTerm(targetTermId);
   if (!src || !dst) return;
   const plan = [], unmatched = [], teacherPlan = [];
+  let keptClasses = 0, keptStudents = 0;
   src.classes.forEach(sc => {
     const srcStus = (pl_db.classes[sc.id]?.students || []).filter(s => s.id && pl_db.students[s.id]);
     const dc = dst.classes.find(c => c.name === sc.name);
@@ -3554,6 +3555,8 @@ window.copyPLTermRoster = async function(targetTermId) {
     if (!srcStus.length) return;
     const exist = getPLClassData(dc.id).students;
     const adds = srcStus.filter(s => !exist.some(e => e.id === s.id || e.name === s.name));
+    // 이미 학생이 있는 반은 명단을 그대로 둠 (퇴원·반이동으로 뺀 학생이 다시 들어오지 않도록). 비어 있는 반만 채움.
+    if (exist.length > 0) { if (adds.length) { keptClasses++; keptStudents += adds.length; } return; }
     if (adds.length) plan.push({ dc, adds });
   });
   const total = plan.reduce((a, p) => a + p.adds.length, 0);
@@ -3593,6 +3596,7 @@ window.copyPLTermRoster = async function(targetTermId) {
     (teacherPlan.length ? `${teacherPlan.length}개 반의 담임을 복사합니다 (담임이 비어 있는 반만).\n` : '') +
     (histPlan.length ? `이번 분기 발송내역이 없는 학생 ${histPlan.length}명에게 최근 발송문자 1건씩 복사합니다.\n` : '') +
     (noSrcHist ? `(원본 분기에도 발송문자가 없는 학생 ${noSrcHist}명은 건너뜀)\n` : '') +
+    (keptClasses ? `(이미 학생이 있는 ${keptClasses}개 반은 명단을 그대로 둠 — 이번 분기에 없는 학생 ${keptStudents}명은 추가하지 않음)\n` : '') +
     `(기존 명단·발송내역은 지우거나 바꾸지 않습니다)` +
     (unmatched.length ? `\n\n※ 이번 분기에 같은 이름의 반이 없어 건너뜀:\n${unmatched.join(', ')}` : '');
   showConfirm(msg, async () => {
