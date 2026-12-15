@@ -3508,7 +3508,14 @@ window.copyPLStudents=async function(){
     return {id:s.id,name:s.name};
   });
   toData.students.push(...news);
-  await savePLDB(); render(); showToast(`✅ ${news.length}명 복사 완료`,'success');
+  // 담임 복사: 대상 반의 담임이 비어 있을 때만 원본 반 담임을 채움 (이미 입력된 담임은 덮어쓰지 않음)
+  let teacherName='';
+  const dstDef=getPLClassDef(view.plTermId,toId);
+  let srcDef=null;
+  pl_db.terms.forEach(t=>{const f=t.classes.find(c=>c.id===fromId); if(f) srcDef=f;});
+  if(srcDef&&dstDef&&srcDef.teacher&&!dstDef.teacher){ dstDef.teacher=srcDef.teacher; teacherName=srcDef.teacher; }
+  await savePLDB(); render();
+  showToast(`✅ ${news.length}명 복사 완료`+(teacherName?` · 담임 ${teacherName} 복사`:''),'success');
 };
 
 /* 전분기 전체 명단 복사
@@ -3521,31 +3528,37 @@ window.copyPLTermRoster = function(targetTermId) {
   if (!srcId) { showToast('⚠️ 복사해 올 분기를 선택해주세요'); return; }
   const src = getPLTerm(srcId), dst = getPLTerm(targetTermId);
   if (!src || !dst) return;
-  const plan = [], unmatched = [];
+  const plan = [], unmatched = [], teacherPlan = [];
   src.classes.forEach(sc => {
     const srcStus = (pl_db.classes[sc.id]?.students || []).filter(s => s.id && pl_db.students[s.id]);
-    if (!srcStus.length) return;
     const dc = dst.classes.find(c => c.name === sc.name);
-    if (!dc) { unmatched.push(`${sc.name}(${srcStus.length}명)`); return; }
+    if (!dc) { if (srcStus.length) unmatched.push(`${sc.name}(${srcStus.length}명)`); return; }
+    // 담임: 대상 반의 담임이 비어 있을 때만 복사 (이미 입력된 담임은 덮어쓰지 않음)
+    if (sc.teacher && !dc.teacher) teacherPlan.push({ dc, teacher: sc.teacher });
+    if (!srcStus.length) return;
     const exist = getPLClassData(dc.id).students;
     const adds = srcStus.filter(s => !exist.some(e => e.id === s.id || e.name === s.name));
     if (adds.length) plan.push({ dc, adds });
   });
   const total = plan.reduce((a, p) => a + p.adds.length, 0);
-  if (!total) {
-    showToast('⚠️ 새로 복사할 학생이 없습니다 (이미 모두 등록됨)' + (unmatched.length ? ` · 같은 이름의 반이 없어 건너뜀: ${unmatched.join(', ')}` : ''));
+  if (!total && !teacherPlan.length) {
+    showToast('⚠️ 새로 복사할 학생·담임이 없습니다 (이미 모두 등록됨)' + (unmatched.length ? ` · 같은 이름의 반이 없어 건너뜀: ${unmatched.join(', ')}` : ''));
     return;
   }
-  const msg = `'${src.name}' → '${dst.name}'\n\n${plan.length}개 반에 학생 ${total}명을 복사합니다.\n(발송내역·입력값은 가져오지 않습니다)` +
+  const msg = `'${src.name}' → '${dst.name}'\n\n` +
+    (total ? `${plan.length}개 반에 학생 ${total}명을 복사합니다.\n` : '') +
+    (teacherPlan.length ? `${teacherPlan.length}개 반의 담임을 복사합니다 (담임이 비어 있는 반만).\n` : '') +
+    `(발송내역·입력값은 가져오지 않습니다)` +
     (unmatched.length ? `\n\n※ 이번 분기에 같은 이름의 반이 없어 건너뜀:\n${unmatched.join(', ')}` : '');
   showConfirm(msg, async () => {
     plan.forEach(({ dc, adds }) => {
       const data = getPLClassData(dc.id);
       adds.forEach(s => data.students.push({ id: s.id, name: pl_db.students[s.id].name }));
     });
+    teacherPlan.forEach(({ dc, teacher }) => { dc.teacher = teacher; });
     await savePLDB();
     render();
-    showToast(`✅ ${plan.length}개 반, ${total}명 복사 완료`, 'success');
+    showToast(`✅ ${plan.length}개 반, ${total}명 복사` + (teacherPlan.length ? ` · 담임 ${teacherPlan.length}개 반 복사` : '') + ' 완료', 'success');
   }, { title: '📋 전분기 전체 명단 복사', okText: '복사', okClass: 'btn-pl' });
 };
 
